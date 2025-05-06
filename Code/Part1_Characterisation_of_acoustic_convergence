@@ -1,1 +1,141 @@
+## Set up packages ##
+library(readxl) #import excel files
+library(dplyr) #Data formatting
+library(tidyverse) #Data formatting
+library(writexl)
+
+## Clear memory
+rm(list = ls())
+
+#Import dataset
+syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_mds.xlsx")
+str(syl_mds)
+syl_mds[,c(1:5,16,20)] <- lapply(syl_mds[,c(1:5,16,20)], factor) #comvert appropriate columns to factors
+
+#how many individuals per species
+syl_mds %>%
+  group_by(Species1)%>%
+  summarise(n_distinct(Individual)) #total of 107 individuals
+
+#2. LDA: 
+syl_mds1 <- syl_mds[c(1,3:15)] #take only necessary columns
+
+# Create training dataet
+#only collared and allopatric pieds are used for training, remove sympatric pied individuals
+data_train_test <- subset(syl_mds1, Species1 != "Sympatric_pied")
+data_train_test <- droplevels(data_train_test)
+
+#Create testing dataset of sympatric pied syllables
+sym_pied <- subset(syl_mds1, Species1 == "Sympatric_pied")
+sym_pied <- droplevels(sym_pied)
+
+#set up dataframes to store results
+posterior_results <- data_train_test[,c(1:4)] #posterior results
+posterior_results[,seq(5,1004)] <- NA #Bootstrap 1000 times
+
+ld_results <- data.frame(rep(NA, 10)) #for the ld loading of 10 PC axes
+colnames(ld_results) <- "V1" #set up an appropriate column name
+ld_results[,seq(1,1000)] <- NA #also get 1000 results for this
+
+set.seed(123)  
+
+#this code runs 1000 LDAs based on random subsets of 16 collareds and 16 allopatric pieds,
+#then it validates the lda on the leftover individuals
+#and is finally used on the sympatric pied flycatcher syllables
+
+for(i in 1:1000){
+  
+  collared <- subset(data_train_test, Species1 == "Collared") #Collared only
+  allo_pied <- subset(data_train_test, Species1 == "Allopatric_pied") #Allo pied only
+  
+  collared_training_individuals <- sample(unique(collared$Individual),16) # list of sixteen unique individuals
+  allo_pied_training_individuals <- sample(unique(allo_pied$Individual),16) #list of sixteen unique individuals
+  
+  collared_validation_individuals <- setdiff(unique(collared$Individual), collared_training_individuals) #take the remaining individuals for the validation
+  allo_pied_validation_individuals <- setdiff(unique(allo_pied$Individual), allo_pied_training_individuals) #take the remaining individuals for the validation
+  
+  collared_training_set <- subset(collared, Individual %in% collared_training_individuals) #actually create the training dataset
+  allo_pied_training_set <- subset(allo_pied, Individual %in% allo_pied_training_individuals) #actually create the training dataset
+  training_set <- rbind(collared_training_set, allo_pied_training_set) #bind together collared and pieds. 
+  
+  collared_validation_set <- subset(collared, Individual %in% collared_validation_individuals) #actually create the validation dataset
+  allo_pied_validation_set <- subset(allo_pied, Individual %in% allo_pied_validation_individuals) #actually create the validation dataset
+  validation_set <- rbind(collared_validation_set, allo_pied_validation_set) #bind together collared and pieds
+  
+  trial <- lda(Species1 ~ pc_1_value + pc_2_value +pc_3_value +pc_4_value +pc_5_value +pc_6_value +pc_7_value +pc_8_value +pc_9_value +pc_10_value, 
+               CV = FALSE, training_set) #run the LDA on the training set
+  
+  ld <- predict(trial, newdata = validation_set[,5:14]) #now test on the validation data 
+  post <- as.data.frame(ld$posterior) #get collared and pied posterior probabilities
+  
+  new <- cbind(validation_set[,c(1:4)], post$Collared) #bind together the metadata of validation data and collared posterior probability
+  new$correct <- NA
+  for(j in 1:length(new$`post$Collared`)){ifelse(new$Species1[j] == "Collared" && new$`post$Collared`[j] > 0.5 || new$Species1[j] == "Allopatric_pied" && new$`post$Collared`[j] < 0.5, new$correct[j] <- 1, new$correct[j] <- 0)} #If correctly classified then 1, if not then 0
+  merged <- merge(data_train_test, new, by = "Song", all.x = TRUE) #merge this back to the training data based on song
+  posterior_results[,i+4] <- merged$correct #add the correct scores to the posterior results
+  
+  scores <- as.data.frame(trial$scaling) #add the loadings
+  ld_results[,i] <- scores$LD1
+}
+
+#posterior_results stores whether the song was correct during testing or not
+#ld_results stores the ld loadings for the PC axes
+
+#Results from the LDA
+
+#overall correct classification of the model:(ignoring individuals! -- 82.9% of syllables get correctly classified!)
+mean(apply(posterior_results[,5:1004],1, mean, na.rm = TRUE))
+
+#Overall correct classification of model taking individual into account:
+posterior_results$correct <- rowSums(posterior_results[,5:1004], na.rm = TRUE)
+posterior_results$na <- apply(posterior_results[,5:1004], MARGIN = 1, function(x) sum(is.na(x)))
+posterior_results$non.na <- 1000 - posterior_results$na
+posterior_results$incorrect <- posterior_results$non.na - posterior_results$correct
+
+agg <- aggregate(cbind(correct,incorrect) ~ Species1  +Individual+ Song, FUN = sum, posterior_results)
+agg$prop <- agg$correct / (agg$correct+ agg$incorrect)
+
+agg1 <- aggregate(prop ~ Species1 + Individual, FUN = mean, agg)
+
+#correct assignment to Species, based on individual:
+mean(agg1$prop)
+
+#Assignment per species?
+mean(subset(agg1, Species1 == "Collared")$prop)
+mean(subset(agg1, Species1 == "Allopatric_pied")$prop)
+
+#How do sympatric PF syllables get classified?
+ld <- predict(trial, newdata = sym_pied[,5:14]) #take only the pc scores
+post <- as.data.frame(ld$posterior) #posterior probabilities
+test <- cbind(sym_pied[,c(1:4)], post$Collared) #take only collared 
+test$class <- NA
+
+#0 = Collared, 1= Allopatric Pied
+for(j in 1:length(test$`post$Collared`)){ifelse(test$`post$Collared`[j] > 0.5, test$class[j] <- 0, test$class[j] <- 1)}
+
+# Look at how syllables are classified to allopatric PF vs Collared, 0 is collared
+test%>%
+  group_by(class)%>%
+  summarise(count = n()) %>%
+  mutate(percentage = count / sum(count) * 100)
+
+#Binomial model
+#here 0 = Collared and 1 = allopatric Pied
+model <- glmmTMB(class ~  (1|Individual), family = binomial, test)
+summary(model) #no difference in classification.
+
+#get predictions for the entire dataset
+
+ld <- predict(trial, newdata = syl_mds1[,5:14]) #take only the pc scores
+post <- as.data.frame(ld$posterior) #posterior probabilities
+final_syl_data <- cbind(syl_mds1[,c(1:4)], post$Collared) #take only collared 
+final_syl_data$class <- NA
+
+#0 = Collared, 1= Allopatric Pied
+for(j in 1:length(final_syl_data$`post$Collared`)){ifelse(final_syl_data$`post$Collared`[j] > 0.5, 
+                                                           final_syl_data$class[j] <- 'Collared', final_syl_data$class[j] <- 'Allopatric_pied')}
+
+syl_mds <- merge(syl_mds, final_syl_data, by = c('Species1', 'Population', 'Individual', 'Song'))
+
+
 
