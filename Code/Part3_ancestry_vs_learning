@@ -1,0 +1,244 @@
+## Set up packages ##
+library(readxl) #import excel files
+library(dplyr) #Data formatting
+library(tidyverse) #Data formatting
+library(MASS) #for LDA analysis
+library(ggplot2) #plotting
+library(ggpubr) # arrange multiple plots
+library(glmmTMB) #Linear mixed models
+library(emmeans) #Posthoc tests
+library(DHARMa) #Model diagnostics
+library(ggridges) #density plots
+library(writexl)
+library(sjPlot) #random effects
+library(performance) #within and between individual variation
+library(lmtest) #LRT 
+library(lme4) #for glm models
+library(nlme) #gam models
+library(mgcv) #gam models
+library(DescTools)#for g-test
+library(questionr) #chi sq residuals of g-test resutls
+library(RVAideMemoire) #pairwise G-test
+library(vcd) #mosaic plot of g-test residuals
+
+#clustering
+library(hopkins)
+library(factoextra)
+library(cluster)
+library(dendextend)
+library(ggvenn)
+library(randomForest)
+
+## Clear memory
+rm(list = ls())
+
+#1. Load individual meta data
+ind_meta <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/Individual_metadata.xlsx") #import dataset
+str(ind_meta)
+ind_meta[,c(1:3)] <- lapply(ind_meta[,c(1:3)], factor) #convert to factor
+ind_meta <- ind_meta%>%
+  mutate(piedtocol_prop = pf_occupied_box/(cf_occupied_box+pf_occupied_box)) #create column of ratio of pied versus collareds in an area
+
+ind_meta <- ind_meta %>%
+  mutate(local_env = case_when(
+    piedtocol_prop >= 0.5 ~ 'Pied dominant',
+    piedtocol_prop <= 0.5 ~'Collared dominant',
+  )) #create a binary categorical column based on the previous metric
+ind_meta$local_env <- as.factor(ind_meta$local_env) #cnvt to factor
+
+hist(ind_meta$piedtocol_prop)#look at the spread of what the local env of areas look like
+
+#2. Load syllable data
+syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_mds_r.xlsx") ## Import dataset 
+str(syl_mds)
+
+syl_mds[,c(1:7)] <- lapply(syl_mds[,c(1:7)], factor) #cnvt columns to factor
+
+#rearrange factor levels
+syl_mds$Species <- factor(syl_mds$Species, levels = c("Sympatric_pied","Collared" , "Allopatric_lund" , "Allopatric_tovetorp"))
+syl_mds$Species1 <- factor(syl_mds$Species1, levels = c("Sympatric_pied","Collared" , "Allopatric_pied"))
+
+#merge the syllable data with the individual metadata
+syl_mds <- merge(syl_mds, ind_meta, by = c('Species1', 'Individual'), all.x= TRUE)
+attach(syl_mds)
+
+#3. Clustering step:
+all_pc <- syl_mds[c(10:19), drop = FALSE] #data of only pc scores from all individuals
+hopkins(all_pc) #is the data clusterable
+
+## Convert to euclidean distances and perform heirarchical clustering
+euc_all <- dist(all_pc, method = "euclidean", diag = TRUE) #euclidean distance
+hc_all <- hclust(euc_all, method = "ward.D2") #heirarchically cluster
+hc_all <- as.dendrogram(hc_all) #dendogram object
+
+#4. Create subgrounds and calculate ratio of allo PF to CF syllables in cluster
+##Create clusters based on how many clusters we should have, and append them to original dataset
+sub_grp_all <- cutree(hc_all, k = 450) #number of clusters
+cluster_all <- mutate(syl_mds, cluster = sub_grp_all) #join it to the dataset
+
+##Create a column for the total number of syllables of CF and PF
+prop_species <- cluster_all %>%
+  filter(Species1 != 'Sympatric_pied')%>%
+    group_by(Species1)%>%
+    mutate(total_species = n()) 
+  
+## create a summary dataset about proportions of syllables from each species in the cluster, normalised by the total number of syllables they have
+prop_species <- prop_species %>%
+    group_by(cluster,Species1,total_species) %>%
+    summarise(species_count = n()) %>%
+    mutate(normalised_prop = species_count/total_species)
+  
+##Now calculate the relative proportion of collared and allopatric pied syllables in the syllable cluster
+##now you have two rows for each cluster with a mix of syllables from the two populations
+prop_species <- prop_species %>%
+    group_by(cluster) %>%
+    mutate(totalprop = sum(normalised_prop), prop = normalised_prop/totalprop,
+           totalcount = sum(species_count), propcount = species_count/totalcount) 
+
+#pivot to a wider dataframe
+prop_species <- prop_species%>%
+  dplyr::select(cluster, Species1,prop, propcount, species_count)%>%
+  pivot_wider(names_from= Species1, values_from = c(prop,propcount, species_count), values_fill = 0)
+
+#Now find the number of syllables and presence of sympatric pied syllables in clusters
+# Subset sympatric pied syllables 
+sympatric_in_clusters_all <- cluster_all %>%
+  filter(Species1 == "Sympatric_pied") %>%
+  group_by(cluster) %>%
+  summarise(count_sympatric = n())
+
+# Merge cluster summary with sympatric pied data
+combined_data_all <- merge(prop_species, sympatric_in_clusters_all, by = "cluster", all.x = TRUE)
+
+# Replace NA in count_sympatric with 0 for clusters without sympatric syllables
+combined_data_all$count_sympatric[is.na(combined_data_all$count_sympatric)] <- 0
+
+#Create a column of presence/absence of sympatric PF syllables
+combined_data_all <- combined_data_all %>%
+  mutate(Presence_sympatric = case_when(
+    count_sympatric == 0 ~ "0.0",
+    TRUE ~ "1.0"
+  ))
+combined_data_all$Presence_sympatric <- as.numeric(combined_data_all$Presence_sympatric) #convert to numeric
+str(combined_data_all)
+
+#5. Create categories based on the Ratio of PF/Cf syllables in clusters
+
+# create a new column for cluster type based on whether it is at 0 or it is at 1. 
+combined_data_all <- combined_data_all%>%
+  mutate(Shared= case_when(
+    prop_Allopatric_pied == 0.0 ~ 'Col',
+    prop_Allopatric_pied == 1.0 ~'Pied',
+    TRUE ~ "Mixed"
+  ))
+
+combined_data_all%>%group_by(Shared)%>%
+  count() #count number of clusters of shared, and col and pied specific
+
+#new type of cluster with sequential breaks every 0.1 steps of pied-ness 
+combined_data_all$prop_category <- cut(combined_data_all$prop_Allopatric_pied,
+                   breaks = seq(0, 1, by = 0.1),
+                   labels = paste0(seq(0, 0.9, by = 0.1), "-", seq(0.1, 1, by = 0.1)),
+                   include.lowest = TRUE, right = FALSE)
+
+str(combined_data_all)
+
+#For plotting and G-test you want 0 and 1 to be separate
+combined_data_all <- combined_data_all %>%
+  mutate(prop_category_plot = case_when(
+    prop_Allopatric_pied == 0 ~'0.0',
+    prop_Allopatric_pied == 1~'1.0',
+    TRUE~prop_category
+  ))
+combined_data_all$prop_category_plot <- as.factor(combined_data_all$prop_category_plot)
+
+# Reorder factor levels so 0 is the first level
+combined_data_all$prop_category_plot <- factor(combined_data_all$prop_category_plot, 
+                                          levels = c(levels(combined_data_all$prop_category_plot)[2], 
+                                                     levels(combined_data_all$prop_category_plot)[1], 
+                                                     levels(combined_data_all$prop_category_plot)[-c(1,2)]))
+
+combined_data_all%>% group_by(prop_category_plot)%>%
+  count() #number of clusters per category
+
+#create a dataset where every row is a species for each cluster
+combined_data_long <- combined_data_all %>%
+  dplyr::select(cluster, prop_category,prop_category_plot, species_count_Collared,
+                prop_Allopatric_pied, species_count_Allopatric_pied, count_sympatric) %>%
+  pivot_longer(cols = c(species_count_Collared, species_count_Allopatric_pied, count_sympatric), 
+               names_to = "Species", 
+               values_to = "species_count")  
+
+combined_data_long$Species <- as.factor(combined_data_long$Species)
+combined_data_long <- combined_data_long %>%
+  mutate(Species = recode(Species,
+                          species_count_Allopatric_pied = "Allopatric_pied",
+                             count_sympatric = 'Sympatric_pied',
+                          species_count_Collared = "Collared"))  #recode the species names since it now has the count value
+
+#6. plot Figure 2
+
+#Plot of CF and PF syllables in categories
+colpied_category <- ggplot(subset(combined_data_long, Species!= 'Sympatric_pied' & species_count > 0), 
+                           aes(x= prop_category_plot, y = species_count, colour = Species, fill = Species))+ 
+  geom_bar(stat = 'identity')+ coord_cartesian(ylim = c(0, 2500)) +
+  scale_fill_manual(values = c("#fadf4b", "#328AB6" )) +
+  scale_colour_manual(values = c("#fadf4b","#328AB6" )) +  
+  labs(x= 'Proportion of allopatric PF/CF syllables', y = 'Number of syllables')+theme_bw() + 
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black"))+
+  theme(legend.title = element_text(size = 20),
+        axis.title = element_text(size = 25),
+        axis.text = element_text(size = 20),
+        axis.text.x = element_text(angle = 20, vjust = 0.7),
+        axis.ticks.length = unit(.3, "cm"),  
+        axis.title.x = element_text(vjust = 1.2), 
+        axis.title.y = element_text(vjust = 1.2),
+        legend.text = element_text(size = 15))
+colpied_category
+
+#Plot of sympatric PF syllables in categories
+sympied_category <- ggplot(subset(combined_data_long, Species== 'Sympatric_pied'), 
+                           aes(x= prop_category_plot, y = species_count, colour = Species, fill = Species))+ 
+  geom_bar(stat = 'identity')+coord_cartesian(ylim = c(0, 1100)) + 
+  scale_fill_manual(values = c( "#88d1a0")) +
+  scale_colour_manual(values = c( "#88d1a0" )) +  
+  labs(x= 'Proportion of allopatric PF/CF syllables', y = 'Number of syllables')+theme_bw() + 
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+  theme(legend.title = element_text(size = 20),
+        axis.title = element_text(size = 25),
+        axis.text = element_text(size = 20),
+        axis.text.x = element_text(angle = 20, vjust = 0.7),
+        axis.ticks.length = unit(.3, "cm"),  
+        axis.title.x = element_text(vjust = 1.2), 
+        axis.title.y = element_text(vjust = 1.2),
+        legend.text = element_text(size = 15)) 
+sympied_category
+
+#7. G-test of independence for which categories are 
+#for each cluster, calculate how many syllables are there of both species
+combined_data_all <- combined_data_all %>%
+  mutate(total_species = species_count_Allopatric_pied + species_count_Collared) 
+
+#Create data for g-test, filter out 1.0 category, we are not interested in pure PF syllables types
+g_test_data <- combined_data_all%>%
+  filter(prop_category_plot != '1.0') 
+  
+g_test_data$prop_category_plot <- droplevels(g_test_data$prop_category_plot)
+str(g_test_data) #should only have 11 factor levels now
+
+# Create a contingency table (rows: prop_category, columns: species counts)
+contingency_table <- xtabs(cbind(total_species, count_sympatric) ~ prop_category_plot, data = g_test_data)
+
+# Perform the G-test
+g_test_result <- GTest(contingency_table)
+g_test_result
+
+# Extract residuals, this gives an indication of which categories are up versus down regulated, more then 2.0: positive, less than -2.0: negative
+chisq.residuals(g_test_result$observed, g_test_result$expected) #Table S1 and S2
+
+#To plot which categories are up versus down regulated
+mosaic(contingency_table, shade = TRUE, legend = TRUE)
+
+#repeat all steps from 4. onwards at different cluster values of 250,350 and 550 for Table S1 and to explore cluster choice effects. 
