@@ -1,0 +1,394 @@
+## Set up packages ##
+library(readxl) #import excel files
+library(dplyr) #Data formatting
+library(tidyverse) #Data formatting
+library(MASS) #for LDA analysis
+library(ggplot2) #plotting
+library(ggpubr) # arrange multiple plots
+library(glmmTMB) #Linear mixed models
+library(emmeans) #Posthoc tests
+library(DHARMa) #Model diagnostics
+library(lmtest) #LRT 
+library(lme4) #for glm models
+library(nlme) #gam models
+library(mgcv) #gam models
+
+# for clustering
+library(hopkins)
+library(factoextra)
+library(cluster)
+library(dendextend)
+library(ggvenn)
+library(randomForest)
+
+## Clear memory
+rm(list = ls())
+
+#1. Load individual meta data
+ind_meta <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/Individual_metadata.xlsx") #import dataset
+str(ind_meta)
+ind_meta[,c(1:3)] <- lapply(ind_meta[,c(1:3)], factor) #convert to factor
+ind_meta <- ind_meta%>%
+  mutate(piedtocol_prop = pf_occupied_box/(cf_occupied_box+pf_occupied_box)) #create column of ratio of pied versus collareds in an area
+
+ind_meta <- ind_meta %>%
+  mutate(local_env = case_when(
+    piedtocol_prop >= 0.5 ~ 'Pied dominant',
+    piedtocol_prop <= 0.5 ~'Collared dominant',
+  )) #create a binary categorical column based on the previous metric
+ind_meta$local_env <- as.factor(ind_meta$local_env) #cnvt to factor
+
+hist(ind_meta$piedtocol_prop)#look at the spread of what the local env of areas look like
+
+#2. Load syllable data
+syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_mds_r.xlsx") ## Import dataset 
+str(syl_mds)
+
+syl_mds[,c(1:7)] <- lapply(syl_mds[,c(1:7)], factor) #cnvt columns to factor
+
+#rearrange factor levels
+syl_mds$Species <- factor(syl_mds$Species, levels = c("Sympatric_pied","Collared" , "Allopatric_lund" , "Allopatric_tovetorp"))
+syl_mds$Species1 <- factor(syl_mds$Species1, levels = c("Sympatric_pied","Collared" , "Allopatric_pied"))
+
+#merge the syllable data with the individual metadata
+syl_mds <- merge(syl_mds, ind_meta, by = c('Species1', 'Individual'), all.x= TRUE)
+attach(syl_mds)
+
+#Create subset datasets:
+#Filter out allopatric pieds, and have a dataset with only collared and sympatric PF
+colsym_data <- syl_mds%>%
+  filter(Species1!= 'Allopatric_pied')
+
+# Ensure Individual is treated as character, and get unique symp PF individual names
+sympatric_pied_individuals <- unique(as.character(colsym_data$Individual[syl_mds$Species1 == 'Sympatric_pied']))
+
+#3. Leave one out clustering:
+#every iteration, leave one symp PF out. Cluster all other Cf and symp PF syllables and train a random model on the categories
+#project syllables of left out symp PF on the model and see how it gets classified. 
+
+# Create an empty list to store training and testing results
+prediction_results_train <- list()
+prediction_results_test <- list()
+
+set.seed(123) #for repeatability
+
+# Loop over each Sympatric_pied individual
+for (indiv in sympatric_pied_individuals) {
+  
+  # Create the train_data by filtering out the selected individual
+  train_data <- colsym_data %>%
+    filter(Individual != indiv)
+  
+# Separate training and test data
+  test_data <- colsym_data %>%
+    filter(Individual == indiv)
+  
+  # Perform clustering (same process as code in Part 3)
+  train_pc <- train_data [c(10:19), drop = FALSE] #Take pc scores
+  train_euc <- dist(train_pc, method = "euclidean", diag = TRUE) #get euc distance
+  train_hc <- hclust(train_euc, method = "ward.D2") #heirarchically clusyer
+  train_hc <- as.dendrogram(train_hc) #convert to dendogram object
+  sub_grp_train <- cutree(train_hc, k = 250) #how many clusters do we want
+  train_data <- mutate(train_data, cluster = sub_grp_train) #add the cluster identity back to training dataset
+  
+  # Calculate ratio of symp PF/CF syllables for every cluster
+  prop_train <- train_data %>%
+    group_by(Species1) %>%
+    mutate(total_species = n()) %>% #total number of syllables of each species
+    group_by(cluster, Species1, total_species) %>%
+    summarise(species_count = n()) %>% #number of syllables of each species in the cluster 
+    mutate(normalised_prop = species_count / total_species) %>% #what is the prop with which each species count occurs given the total no. of syllables of that species
+    group_by(cluster) %>%
+    mutate(totalprop = sum(normalised_prop), prop = normalised_prop / totalprop) %>% #calculate the ratio now
+    dplyr::select(cluster, Species1, prop, species_count) %>%
+    pivot_wider(names_from = Species1, values_from = c(prop, species_count), values_fill = 0) #move everything to a wider frame
+  
+  # Create categorical variable of 10 categories based on Ratio of Symp PF/CF syllables in clussyers
+  prop_train$prop_sym_category <- cut(
+    prop_train$prop_Sympatric_pied, 
+    breaks = seq(0, 1, by = 0.1), 
+    labels = paste0(seq(0, 0.9, by = 0.1), "-", seq(0.1, 1, by = 0.1)),
+    include.lowest = TRUE, right = FALSE)  #lower bound included in each category
+  
+  # Merge back to dataset
+  train_data <- merge(train_data, prop_train, by = 'cluster', all.x = TRUE)
+  
+  # Train Random Forest Model on the syllables of the category 
+  rf_train <- randomForest(prop_sym_category ~ pc_1_value + pc_2_value + pc_3_value + 
+                             pc_4_value + pc_5_value + pc_6_value + pc_7_value +
+                             pc_8_value + pc_9_value + pc_10_value,
+                             data = train_data)
+  
+  # Test on the train individual
+  prediction_train <- predict(object = rf_train, newdata = train_data, type = 'response')
+  train_projected <- cbind(train_data, prediction_train)
+  
+  # Add a column to keep track of the left-out individual
+  train_projected$left_out_individual <- indiv  
+  
+  # Test the random forest model on the left-out individual
+  prediction_test <- predict(object = rf_train, newdata = test_data, type = 'response')
+  test_symp_projected <- cbind(test_data, prediction_test)
+  
+   # Add a column to keep track of the left-out individual
+  test_symp_projected$left_out_individual <- indiv  # Add this line
+  
+  # Store results of the training 
+  prediction_results_train[[indiv]] <- train_projected
+   # Store results of the testing (the left out individual in every iteration)
+  prediction_results_test[[indiv]] <- test_symp_projected
+}
+
+# Combine all results into two datasets
+total_predictions_train <- bind_rows(prediction_results_train) #training predictions
+total_predictions_test <- bind_rows(prediction_results_test) #testing predictions
+
+#4. Processing the leave one out dataset
+#For the training dataset, quantify for each individual what the local environment sounds like:
+#get the number of syllables produced by collared and pieds in each category for the left out individual
+summary_predictions_train <- total_predictions_train%>%
+  group_by(left_out_individual, prediction_train, Species1)%>%
+  summarise(n_species = n())%>%
+  pivot_wider(names_from = Species1, values_from = n_species)
+
+colnames(summary_predictions_train)[2] <- 'prediction_test' #change col name for easier merging later on
+
+##For the testing dataset, how many syllables were produced in each category by the left out individual
+summary_predictions_test <- total_predictions_test%>%
+  group_by(left_out_individual, prediction_test)%>%
+    summarise(n_syllables = n())
+
+#merge the train and testing predictions
+total_summary <- merge( summary_predictions_train,summary_predictions_test, by = c('left_out_individual', 'prediction_test'), all.x = TRUE)
+str(total_summary)
+
+#convert to appropriate formats
+total_summary$left_out_individual <- as.factor(total_summary$left_out_individual) 
+total_summary[,c(4,5)] <- lapply(total_summary[,c(4,5)], as.numeric)
+
+#What is the metadata per sympatric pied individual that we want?
+missing_meta <- total_predictions_test %>%
+  group_by(left_out_individual)%>%
+  summarise(piedtocol_prop = mean(piedtocol_prop), #proportion of pieds to collareds
+            local_env = unique(local_env), #the local env category based on the previous variable
+            nearest_neighbor_species = unique(nearest_neighbor_species)) #closest neighbor species
+
+#merge with ind metadata
+total_summary <- merge(total_summary, missing_meta, by = c('left_out_individual'), all.x = TRUE)
+
+#convert the prediction test (the cluster category) to numeric for the GAM model
+total_summary <- total_summary %>%
+  mutate(prediction_test_numeric = as.numeric(prediction_test), .before = 3)
+str(total_summary)
+
+#5. GAM models
+#a. For the nearest neighbour species
+#remove three individuals for whom there is no nearest neighbour
+data_nearest_neighbor <- total_summary %>%
+  filter(nearest_neighbor_species != 'Hybrid')%>%
+  filter(left_out_individual != 'Oland21_NBgarden_rec17')%>%
+  filter(left_out_individual != 'Oland22_NBGarden_Rec1')
+
+data_nearest_neighbor %>% summarise(n_distinct(left_out_individual))
+
+#nearest neighbor cannot be a smoothed variable because it is categorical, the only one that can be is prediction_test
+
+m1_gam <- gam(n_syllables ~ prediction_test_numeric*nearest_neighbor_species + s(left_out_individual, bs="re"),
+              family = nb(link = "log"),  
+              data = data_nearest_neighbor) #linear model with interaction
+summary(m1_gam)
+
+m2_gam <- gam(n_syllables ~ s(prediction_test_numeric) + 
+                     nearest_neighbor_species + s(left_out_individual, bs="re"),
+              family = nb(link = "log"),  
+              data = data_nearest_neighbor) #non-linear no interaction model
+summary(m2_gam)
+
+m3_gam <- gam(n_syllables ~ s(prediction_test_numeric, by = nearest_neighbor_species) + 
+                     nearest_neighbor_species + s(left_out_individual, bs="re"),
+              family = nb(link = "log"),  
+              data = data_nearest_neighbor) #non-linear interaction model
+summary(m3_gam)
+
+AIC(m1_gam,m2_gam, m3_gam) #second model has the lowest aic
+lrtest(m2_gam, m3_gam) #no significant interaction
+gam.check(m3_gam)
+
+#b. For the local environment, we can use the full dataset because every area is accounted for
+
+m4_gam <- gam(n_syllables ~ s(prediction_test_numeric) + 
+                     local_env + s(left_out_individual, bs="re"),
+              family = nb(link = "log"),  
+              data = total_summary) #non-linear no interaction model
+summary(m4_gam)
+
+m5_gam <- gam(n_syllables ~ s(prediction_test_numeric, by = local_env) + 
+                     local_env + s(left_out_individual, bs="re"),
+              family = nb(link = "log"),  
+              data = total_summary) #non-linear interaction model
+summary(m5_gam)
+AIC(m4_gam, m5_gam) #no interaction has a lower AIC
+lrtest(m4_gam, m5_gam)
+
+
+# 6. Plotting predictions
+
+#a. For the predicted syllable distribution of sympatric PF in collared dominant areas:
+# plot the CF train distribution
+
+##Collared dataset 
+collared <- total_summary%>%
+  group_by(prediction_test)%>%
+  summarise(n_syllables = mean(Collared))
+
+colplot <-  ggplot(collared, aes(x = prediction_test, y= n_syllables))+
+  geom_bar(stat = 'identity', colour = "#328AB6", fill = "#328AB6") + theme_bw()+
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+  labs(x = "Proportion of Sympatric PF/CF syllables", y='Number of syllables') +
+  theme(panel.border = element_blank(), 
+    axis.text.x = element_text(angle = 25),
+        axis.text = element_text(size = 20),
+    axis.ticks.length = unit(.3, "cm"),
+        axis.title = element_text(size = 25)) 
+colplot
+
+#b. For the predicted syllable distribution of sympatric PF in other symp PF dominant areas:
+#we have to re-do the random forest and test it on a random subset of 20 allo PF individuals
+
+#Create dataset excluding allopatric pf's
+colsym_data <- syl_mds%>%
+  filter(Species1!= 'Allopatric_pied')
+
+colsym_pc <- colsym_data [c(10:19), drop = FALSE] #Take only the pc scores
+euc_colsym <- dist(colsym_pc, method = "euclidean", diag = TRUE) ## Convert to euclidean distances
+hc_colsym <- hclust(euc_colsym, method = "ward.D2") #heirarchical cluster
+hc_colsym <- as.dendrogram(hc_colsym) #convert to dendogram object
+sub_grp_colsym <- cutree(hc_colsym, k = 250) #how many clusters do you want
+cluster_colsym <- mutate(colsym_data, cluster = sub_grp_colsym) #attach those clusters back to the starting data
+
+# Calculate ratio of symp PF/CF syllables for every cluster
+prop_colsym <- cluster_colsym %>%
+    group_by(Species1) %>%
+    mutate(total_species = n()) %>% #total number of syllables of each species
+    group_by(cluster, Species1, total_species) %>%
+    summarise(species_count = n()) %>% #number of syllables of each species in the cluster 
+    mutate(normalised_prop = species_count / total_species) %>% #what is the prop with which each species count occurs given the total no. of syllables of that species
+    group_by(cluster) %>%
+    mutate(totalprop = sum(normalised_prop), prop = normalised_prop / totalprop) %>% #calculate the ratio now
+    dplyr::select(cluster, Species1, prop, species_count) %>%
+    pivot_wider(names_from = Species1, values_from = c(prop, species_count), values_fill = 0) #move everything to a wider frame
+
+#Create a category of 10 breaks:
+#new type of cluster with sequential breaks every 0.1 steps of pied-ness
+prop_colsym$prop_sym_category <- cut(prop_colsym$prop_Sympatric_pied,
+                   breaks = seq(0, 1, by = 0.1),
+                   labels = paste0(seq(0, 0.9, by = 0.1), "-", seq(0.1, 1, by = 0.1)),
+                   include.lowest = TRUE, right = FALSE)
+
+#attach the prop_sym_category back to the main dataset
+cluster_colsym <- merge(cluster_colsym, prop_colsym, by = c('cluster'), all.x = TRUE)
+
+#do a random forest on the pc scores of these clusters
+# Fit the LDA model
+rf_colsym <- randomForest(prop_sym_category ~ pc_1_value + pc_2_value + pc_3_value +
+                     pc_4_value + pc_5_value + pc_6_value + pc_7_value +
+                     pc_8_value + pc_9_value + pc_10_value,
+                   data = cluster_colsym)
+
+rf_colsym
+
+#project the model on the test data
+# Prepare training dataset of some random allopatric pied flycatcher individuals
+allopied <- syl_mds%>%
+  filter(Species1 == 'Allopatric_pied')
+
+set.seed(123)  # Set a fixed seed for reproducibility
+
+# Get 20 random individuals
+random_individuals <- allopied %>%
+  distinct(Individual) %>%  # Get unique individuals
+  sample_n(20)              # Select the same 20 random individuals every time
+
+# Filter dataset to keep only rows from the selected individuals
+allopied <- allopied %>%
+  filter(Individual %in% random_individuals$Individual)
+
+# Get predictions on the training set
+prediction_test_allo <- predict(rf_colsym, allopied, type = 'response')
+test_allo_projected <-  cbind(allopied, prediction_test_allo)
+
+##For the plotting
+allopied1 <- test_allo_projected%>%
+  group_by(prediction_test_allo)%>%
+  summarise(n_syllables = n())
+
+alloplot <- ggplot(allopied1, aes(x = prediction_test_allo, y= n_syllables))+
+  geom_bar(stat = 'identity', colour = "#fadf4b", fill = "#fadf4b") +
+  labs(x = "Proportion of Sympatric PF/CF syllables", y='Number of syllables', fill = "Local environment") +
+  theme_bw() +
+   theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+  theme(axis.text.x = element_text(angle = 25, vjust = 0.7),
+        axis.text = element_text(size = 20),
+         axis.ticks.length = unit(.3, "cm"),
+        axis.title = element_text(size = 25)) 
+alloplot
+
+#now combine them for Figure 3a
+Figure3a <- ggarrange(colplot + rremove("xlab") + rremove('x.text') + rremove('x.ticks'), alloplot, ncol = 1, align = 'hv')
+Figure3a
+
+#7. Plotting results of sympatric PF syllable distribition
+
+#First across all individuals, Figure 3B
+Figure3B <- ggplot(total_summary, aes(x = prediction_test, y = n_syllables,
+                 colour = local_env, fill = local_env))+
+ geom_point(aes(alpha = local_env),size = 8, shape = 21,width = 0.1, height = 0.1) + 
+  geom_smooth(method = 'gam', formula = y ~ s(x, k = 5), aes(group = local_env)) +  
+  scale_alpha_manual(values = c(0.6,0.6), guide = 'none')+
+  scale_fill_manual(values = c( "#328AB6" ,"#88d1a0")) +
+  scale_colour_manual(values = c("#215b78" ,"#348850")) +  
+  labs(x= 'Proportion of sympatric PF/CF syllables', y = 'Number of syllables')+theme_bw() + 
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+  theme(legend.position = 'top',
+        legend.justification='left',
+    legend.title = element_text(size = 20),
+        axis.title = element_text(size = 25),
+        axis.text = element_text(size = 20),
+        axis.text.x = element_text(vjust = 0.7, angle = 25),
+        axis.ticks.length = unit(.3, "cm"), 
+        axis.title.x = element_text(vjust = 1.2), 
+        axis.title.y = element_text(vjust = 1.2),
+        legend.text = element_text(size = 15)) + ylim(c(0,100))
+Figure3B
+
+#Now broken donw by each individual
+Figure3C <- ggplot(total_summary, aes(x = prediction_test, y= n_syllables, fill = local_env))+
+  facet_wrap(local_env~left_out_individual)+
+  # Add custom background color for each facet
+  geom_rect(data = unique(total_summary), 
+            aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf, fill = local_env),
+            alpha = 0.1, color = NA) + 
+  scale_fill_manual(values = c("Pied dominant" = "#88d1a0",
+                               "Collared dominant" = "#328AB6")) + 
+  geom_bar(stat = 'identity', colour = 'black', fill = 'grey')+
+  labs(x = "Proportion of Sympatric PF/CF syllables", y='Number of syllables', fill = "Local environment") +theme_blank() +
+  theme(legend.position = 'none',
+    strip.background = element_blank(),  # Remove the background from the facet labels
+    strip.text = element_blank(),  # Ensure facet label text is visible
+    panel.border = element_blank(),
+    axis.title = element_text(size = 25),
+    axis.text = element_text(size = 20),
+    axis.text.x = element_text(angle = 25, vjust = 1.0, hjust = 0.7,size = 10),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.line = element_line(colour = "black")) +
+  coord_cartesian(ylim = c(0, 100))
+Figure3C
+
+#repeat everything at cluster 150 and 350 to explore effect of cluster number on results
+
+
+
