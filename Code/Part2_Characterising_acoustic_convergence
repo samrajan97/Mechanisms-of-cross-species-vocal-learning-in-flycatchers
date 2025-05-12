@@ -1,0 +1,317 @@
+## Set up packages ##
+library(readxl) #import excel files
+library(dplyr) #Data formatting
+library(tidyverse) #Data formatting
+library(MASS) #for LDA analysis
+library(ggplot2) #plotting
+library(ggpubr) # arrange multiple plots
+library(glmmTMB) #Linear mixed models
+library(emmeans) #Posthoc tests
+library(DHARMa) #Model diagnostics
+library(ggridges) #density plots
+library(sjPlot) #random effects
+library(performance) #within and between individual variation
+library(lmtest) #LRT 
+library(lme4) #for glm models
+
+## Clear memory
+rm(list = ls())
+
+## Import dataset 
+syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_mds_r.xlsx")
+str(syl_mds)
+
+syl_mds[,c(1:7)] <- lapply(syl_mds[,c(1:7)], factor) #convert to factor
+
+#re-arrange factor levels
+syl_mds$Species <- factor(syl_mds$Species, levels = c("Sympatric_pied","Collared" , "Allopatric_lund" , "Allopatric_tovetorp"))
+syl_mds$Species1 <- factor(syl_mds$Species1, levels = c("Sympatric_pied","Collared" , "Allopatric_pied"))
+
+#sample size, number of individuals and number of syllables per population
+syl_mds%>% group_by(Species)%>%
+  summarise(n_distinct(Individual),n())
+
+# Q1) LD model summary from previous part:
+# how were syllables classified, is there indiviudal variation?
+
+#How were the syllables classified by the LD function?
+syl_mds%>%
+  group_by(Species1, class)%>%
+  summarise(count = n()) %>%
+  mutate(percentage = count / sum(count) * 100)
+
+#Binomial model: are syllables more frequently clasified to one class or the other?
+m_class <- glmmTMB(class~ 1 + (1|Individual), family = binomial('logit'), subset(syl_mds, Species1 == 'Sympatric_pied'))
+m_class1 <- glm(class~ 1, family = binomial, subset(syl_mds, Species1 == 'Sympatric_pied'))
+lrtest(m_class, m_class1) # test whether there is significantindividual variation
+summary(m_class) #more to one class or the other?
+
+# Plot 1B and 1C: PC and LD plot at the syllable level
+data_ind_syl <- syl_mds %>%
+  separate(Song, into = c("Song", "Syllable_number"), sep = ",", remove = FALSE) #first separate it into song and syllables
+data_ind_syl$Song <- as.factor(data_ind_syl$Song) #convert to factor
+
+#aggregate syllable data at the song level
+data_ind_syl <- data_ind_syl%>%
+  group_by(Species,Individual,Song)%>%
+    summarise(across(starts_with('pc'), mean))
+
+#One value per individual
+data_ind_syl <- data_ind_syl%>%
+  group_by(Species,Individual)%>%
+    summarise(across(starts_with('pc'), mean))
+
+#aggregate syl data at the species level for centroids
+data_species_syl <- data_ind_syl%>%
+  group_by(Species)%>%
+    summarise(across(starts_with('pc'), mean))
+
+#PCA plot at the syllable level, aggreated by song and then individual
+syl_pc <-  ggplot(data_ind_syl, aes(pc_1_value, pc_2_value, color = Species, fill = Species)) + 
+  stat_ellipse(geom = 'polygon', alpha = 0.4,show.legend = FALSE) +
+  geom_point(aes(alpha = Species),size = 9, shape = 21) +
+  theme_bw() +
+  scale_fill_manual(values = c("#328AB6", "#fad04b","#fadf4b", "#88d1a0"))+
+    scale_colour_manual(values = c("#215b78", "#f0b807","#ddbc06", "#348850"), guide = 'none') + 
+    scale_alpha_manual(values = c(0.7,0.7,0.7,0.9), guide = 'none')+
+  geom_point(data = data_species_syl, aes(pc_1_value, pc_2_value, fill = Species), shape = 23, size = 16, colour = 'black')+
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+  guides(fill = guide_legend(nrow = 2, byrow = TRUE))+
+  theme(legend.title = element_blank(),
+        axis.title = element_text(size = 25),
+        axis.text = element_text(size = 20),
+        axis.ticks.length = unit(.3, "cm"),  
+        axis.title.x = element_text(vjust = 1.2), 
+        axis.title.y = element_text(vjust = -0.6),
+        legend.text = element_text(size = 15)) +
+  labs(x = "PC1 (63.43%)", y = "PC2 (7.58%)") 
+syl_pc
+
+#rearrange levels
+syl_mds$Species <- factor(syl_mds$Species, levels= c('Collared', 'Allopatric_tovetorp', 'Allopatric_lund', 'Sympatric_pied'))
+
+#LDA plot
+syl_lda <- ggplot(syl_mds, aes(LD, colour = Species, fill = Species)) + 
+  geom_density(aes(alpha = factor(Species)), kernel = c("gaussian")) + theme(legend.position = "none") + 
+  theme_bw() +
+  scale_fill_manual(values = c("#328AB6", "#fad04b","#fadf4b", "#88d1a0"))+
+    scale_colour_manual(values = c("#215b78", "#f0b807","#ddbc06", "#348850"), guide = 'none') + 
+  labs(x = "LD syllable scores", y = "Probability Density") +
+    scale_alpha_manual(values = c(0.9,0.9,0.9,0.8), guide= "none") +
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+  guides(fill = guide_legend(nrow = 2, byrow = TRUE))+
+  theme(legend.title = element_blank(),
+        axis.title = element_text(size = 25),
+        axis.text = element_text(size = 20),
+        axis.ticks.length = unit(.3, "cm"),  
+        axis.title.x = element_text(vjust = 1.2), 
+        axis.title.y = element_text(vjust = -0.6),
+        legend.text = element_text(size = 15)) 
+syl_lda
+
+figure_1bc <- ggarrange(syl_pc, syl_lda, ncol = 1, nrow = 2, common.legend = TRUE, legend = c('bottom'),align = "v")
+figure_1bc #arrange the two plots
+
+# Q2) Syllable arrangement in songs
+
+#2.a: In classification scores
+# create new dataset and partition song into song and syllable number
+syl_class <- syl_mds %>%
+  separate(Song, into = c("Song", "Syllable_number"), sep = ",", remove = FALSE)
+
+#convert to appropriate formats
+syl_class$Syllable_number <- as.numeric(syl_class$Syllable_number) 
+syl_class$Song <- as.factor(syl_class$Song) 
+
+#divide song into first and second half
+syl_class <- syl_class %>%
+  group_by(Species1, Song)%>%
+  mutate(total_syllables = n(), midpoint = total_syllables/2) %>%
+  mutate(Half = case_when(
+    Syllable_number <= midpoint ~ 'First',
+    TRUE~ 'Second'))
+syl_class$Half<- as.factor(syl_class$Half)
+
+#calculate whether syllables in the first half are classified more often to collared or pied
+#If you use class shared u can see how it is with three categories then
+halfclass <- syl_class %>%
+  group_by(Species1, Half, class)%>%
+  summarise(n = n())%>%
+  group_by(Species1, Half) %>%
+  mutate(percentage = n/ sum(n) * 100) 
+halfclass
+
+halfclass$Species1 <- factor(halfclass$Species1, levels = c('Collared', 'Sympatric_pied', 'Allopatric_pied')) #rearrange
+
+#Plot of syllable classifications
+halfclass_plot <- ggplot(halfclass, aes(x = Half, y = n, fill = class)) +
+  geom_bar(stat = "identity", position = "fill") +
+  scale_fill_manual(values = c("#fadf4b","#328AB6")) +  
+  geom_hline(yintercept=0.5,linetype=2, size = 1, alpha = 0.5) +
+  scale_y_continuous(labels = scales::percent_format())+
+  facet_grid(~Species1, scales = "free", space = "free")  + 
+  labs(x = "Half", fill = "Class") + theme_bw() + 
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) + 
+  labs(x = 'Song Half', y = 'Percentage classified') +
+  theme(axis.title = element_text(size = 20, colour = 'black'), 
+        axis.text = element_text(size = 15, colour = 'black'),
+        legend.title = element_text(size = 15),
+        legend.text = element_text(size = 10)) 
+halfclass_plot
+
+#binomial tests for the two halfs 
+binom.test(1363, 1363 + 730, p = 0.5) #firsthalf
+binom.test(1064, 1355 + 1064, p = 0.5) #second half
+
+#2.b: In LD scores by syllable number
+
+#Create a new dataset with syllables that are less than 15, which is the bulk of most syllables
+LDsyl_15 <- syl_class %>% filter(Syllable_number < 15) %>% filter(Species1 == 'Sympatric_pied')
+
+#Model checking how ld scores change over the course of a song
+m_ldsylno <- glmmTMB(LD~ Syllable_number + (1|Individual) + (1|Individual:Song), data = subset(LDsyl_15, Species1 == 'Sympatric_pied'))
+summary(m_ldsylno)
+simulationOutput_ldsylno <- simulateResiduals(fittedModel = m_ldsylno, plot = F)
+plot(simulationOutput_ldsylno)
+
+LDscorescont <- ggplot(LDsyl_15, aes(x = Syllable_number, y = LD)) + 
+  geom_point() + geom_smooth(method = 'lm')+ 
+  labs(x = 'Syllable number', y = 'LD syllable scores \n of sympatric pied flycatchers') +
+  theme(axis.title = element_text(size = 20, colour = 'black'), 
+        axis.text = element_text(size = 15, colour = 'black'),
+        legend.text = element_text(size = 15)) +  
+  geom_hline(yintercept=0.0,linetype=2, size = 1, alpha = 0.5) + theme_bw()+ 
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) 
+LDscorescont
+
+
+
+#Figure S4: 
+figure_s4 <- ggarrange(halfclass_plot,LDscorescont, nrow = 1, ncol= 2, align = 'hv') #arrange the two plots
+
+# Q3) Now look at between and within individual variation in syllable and song classifications
+## Import dataset for song classification
+song_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Data/song_mds_r.xlsx")
+attach(song_mds)
+str(song_mds)
+
+song_mds[,c(1:7)] <- lapply(song_mds[,c(1:7)], factor)
+
+song_mds$Species <- factor(song_mds$Species, levels = c("Sympatric_pied","Collared" , "Allopatric_lund" , "Allopatric_tovetorp"  ))
+song_mds$Species1 <- factor(song_mds$Species1, levels = c("Sympatric_pied","Collared" , "Allopatric_pied"))
+
+#sample size of songs per species
+song_mds%>% group_by(Species)%>%
+  summarise(n_distinct(Individual),n())
+
+# Calculate the proportion of songs assigned to each class for each sympatric PF individual
+class_proportion_symsong <- song_mds %>%
+  filter(Species1 == 'Sympatric_pied')%>%
+  group_by(Species1, Individual, class) %>%
+  summarise(count = n(), .groups = "drop") %>%
+  group_by(Individual) %>%
+  mutate(proportion = count / sum(count))#calculate the proportion 
+  
+#Calculate the proportion of songs assigned to each class for collared and allo PF pooled
+class_proportions_colallosong <- song_mds %>%
+  filter(Species1 != 'Sympatric_pied')%>%
+  group_by(Species1, class) %>%
+  summarise(count = n(), .groups = "drop") %>%
+  group_by(Species1) %>%
+  mutate(proportion = count / sum(count)) #calculate the proportion 
+
+#rearrange so u can merge the datasets
+class_proportions_colallosong <- class_proportions_colallosong %>%
+  mutate(Individual = 'Ind', .before =2)
+
+#merge the datasets at the song levels
+final_class_song <- rbind(class_proportion_symsong, class_proportions_colallosong)
+
+#Now at the syllable level
+#Calculate the proportion of syllables assigned to each class for each sympatric PF individual
+class_proportion_sym <- syl_mds %>%
+  filter(Species1 == 'Sympatric_pied')%>%
+  group_by(Species1, Individual, class) %>%
+  summarise(count = n(), .groups = "drop") %>%
+  group_by(Individual) %>%
+  mutate(proportion = count / sum(count))#calculate the proportion 
+
+
+#Calculate the proportion of syllables assigned to each class for collared and allo PF pooled
+class_proportions_colallo <- syl_mds %>%
+  filter(Species1 != 'Sympatric_pied')%>%
+  group_by(Species1, class) %>%
+  summarise(count = n(), .groups = "drop") %>%
+  group_by(Species1) %>%
+  mutate(proportion = count / sum(count))#calculate the proportion 
+
+#rearrange so u can merge the datasets
+class_proportions_colallo <- class_proportions_colallo %>%
+  mutate(Individual = 'Ind', .before =2)
+#Final dataset at the syllable level
+final_class_syl <- rbind(class_proportion_sym, class_proportions_colallo)
+
+#plot at the song level
+final_class_song$Species1 <- factor(final_class_song$Species1, levels = c('Allopatric_pied','Sympatric_pied', 'Collared'))
+final_class_song <- final_class_song %>%
+  group_by(Individual) %>%
+  mutate(prop_allopatric = sum(proportion[class == "Allopatric_pied"], na.rm = TRUE)) %>%
+  ungroup() %>%
+  arrange(desc(prop_allopatric)) %>%
+  mutate(Individual = factor(Individual, levels = unique(Individual), ordered = TRUE))
+
+song_class <- ggplot(final_class_song, aes(x = Individual, y = proportion, fill = class)) +
+  geom_bar(stat = "identity", position = "fill", aes(alpha = Species1)) +
+  scale_fill_manual(values = c( "#fadf4b" , "#328AB6")) +  
+  scale_alpha_manual(values = c(1.0,0.7,1.0), guide = 'none')+
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(x = "Individual",y = "Percentage of classified songs",
+    fill = "Class") +theme_blank() + 
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+  theme(axis.text.x = element_blank(), 
+        axis.text.y = element_text(size = 15,  colour = 'black'),
+       axis.title = element_text(size = 20, colour = 'black'), 
+        legend.title = element_text(size = 20),
+        legend.text = element_text(size = 15)) +
+  facet_grid(~Species1, scales = "free", space = "free") +
+  theme(strip.text.y = element_text(angle = 180)) + theme(legend.position = 'bottom') +
+  geom_hline(yintercept=0.75,linetype=2, size = 1, alpha = 0.5) +geom_hline(yintercept=0.25,linetype=2, size = 1, alpha = 0.5)
+song_class
+
+#plot at the syllable level
+final_class_syl$Species1 <- factor(final_class_syl$Species1, levels = c('Allopatric_pied', 'Sympatric_pied', 'Collared'))
+final_class_syl$Individual <- factor(final_class_syl$Individual, 
+                                     levels = levels(final_class_song$Individual), 
+                                     ordered = TRUE)
+
+syl_class <- ggplot(final_class_syl, aes(x = Individual, y = proportion, fill = class)) +
+  geom_bar(stat = "identity", position = "fill", aes(alpha = Species1)) +
+    scale_alpha_manual(values = c(1.0,0.7,1.0), guide = 'none')+
+  scale_fill_manual(values = c("#fadf4b" , "#328AB6")) +  
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(x = "Individual", fill = "Class") +theme_blank() + 
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+  theme(axis.text.x = element_blank(), 
+        axis.text.y = element_blank(),
+       axis.title.x = element_text(size = 20, colour = 'black'), 
+       axis.title.y = element_blank(),
+        legend.title = element_text(size = 20),
+        legend.text = element_text(size = 15)) +
+  facet_grid(~Species1, scales = "free", space = "free") +
+  theme(strip.text.y = element_text(angle = 180)) + theme(legend.position = 'bottom')+
+  geom_hline(yintercept=0.75,linetype=2, size = 1, alpha = 0.5) +geom_hline(yintercept=0.25,linetype=2, size = 1, alpha = 0.5)
+syl_class
+
+#Combine into Figure 1D
+
+#Combine the syllable and song level plot
+Figure_1D <- ggarrange(song_class, syl_class, ncol = 2, nrow = 1, 
+                            common.legend = TRUE, legend = c('bottom'),align = 'hv')
+
+Figure_1D 
