@@ -18,7 +18,7 @@ library(lme4) #for glm models
 rm(list = ls())
 
 ## Import dataset 
-syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_mds_r.xlsx")
+syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_mds_final.xlsx")
 str(syl_mds)
 
 syl_mds[,c(1:7)] <- lapply(syl_mds[,c(1:7)], factor) #convert to factor
@@ -195,7 +195,7 @@ figure_s4 <- ggarrange(halfclass_plot,LDscorescont, nrow = 1, ncol= 2, align = '
 
 # Q3) Now look at between and within individual variation in syllable and song classifications
 ## Import dataset for song classification
-song_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Data/song_mds_r.xlsx")
+song_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Data/song_mds_final.xlsx")
 attach(song_mds)
 str(song_mds)
 
@@ -208,6 +208,31 @@ song_mds$Species1 <- factor(song_mds$Species1, levels = c("Sympatric_pied","Coll
 song_mds%>% group_by(Species)%>%
   summarise(n_distinct(Individual),n())
 
+#First replicate Figure S1:
+col_songs <- song_mds %>% filter(Species1 == 'Collared')
+
+colsongs_plot <- ggplot(col_songs, aes(pc_1_value, pc_2_value, color = Population, fill = Population)) + 
+  stat_ellipse(geom = 'polygon', alpha = 0.4,show.legend = FALSE) +
+  geom_point(aes(alpha = Population),size = 9, shape = 21) +
+  theme_bw() +
+  scale_fill_manual(values = c("#328AB6", "#32b6a0","#3248b6", "#88d1a0"))+
+    scale_colour_manual(values = c("#215b78", "#32b6a0","#3248b6", "#348850"), guide = 'none') + 
+    scale_alpha_manual(values = c(0.7,0.7,0.7,0.9), guide = 'none')+
+  #geom_point(data = data_species_syl, aes(pc_1_value, pc_2_value, fill = Species), shape = 23, size = 16, colour = 'black')+
+  theme(panel.border = element_blank(), panel.grid.major = element_blank(),
+                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+  guides(fill = guide_legend(nrow = 2, byrow = TRUE))+
+  theme(legend.title = element_blank(),
+        axis.title = element_text(size = 25),
+        axis.text = element_text(size = 20),
+        axis.ticks.length = unit(.3, "cm"),  
+        axis.title.x = element_text(vjust = 1.2), 
+        axis.title.y = element_text(vjust = -0.6),
+        legend.text = element_text(size = 15)) +
+  labs(x = "PC1", y = "PC2") 
+colsongs_plot
+
+#Back to the main question
 # Calculate the proportion of songs assigned to each class for each sympatric PF individual
 class_proportion_symsong <- song_mds %>%
   filter(Species1 == 'Sympatric_pied')%>%
