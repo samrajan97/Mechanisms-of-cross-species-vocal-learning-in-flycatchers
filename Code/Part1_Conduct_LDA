@@ -137,5 +137,6 @@ for(j in 1:length(final_syl_data$`post$Collared`)){ifelse(final_syl_data$`post$C
 
 syl_mds <- merge(syl_mds, final_syl_data, by = c('Species1', 'Population', 'Individual', 'Song'))
 
-
+#In order to conduct the song level LDA, repeat the exact same steps as above:
+#just substitue with the song_mds_final dataset and the appropriate columns. 
 
