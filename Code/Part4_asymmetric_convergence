@@ -41,7 +41,7 @@ ind_meta$local_env <- as.factor(ind_meta$local_env) #cnvt to factor
 hist(ind_meta$piedtocol_prop)#look at the spread of what the local env of areas look like
 
 #2. Load syllable data
-syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_mds_r.xlsx") ## Import dataset 
+syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_mds_final.xlsx") ## Import dataset 
 str(syl_mds)
 
 syl_mds[,c(1:7)] <- lapply(syl_mds[,c(1:7)], factor) #cnvt columns to factor
