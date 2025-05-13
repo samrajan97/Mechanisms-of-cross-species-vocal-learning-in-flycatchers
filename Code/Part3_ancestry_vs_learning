@@ -37,7 +37,7 @@ ind_meta <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data
 str(ind_meta)
 ind_meta[,c(1:3)] <- lapply(ind_meta[,c(1:3)], factor) #convert to factor
 ind_meta <- ind_meta%>%
-  mutate(piedtocol_prop = pf_occupied_box/(cf_occupied_box+pf_occupied_box)) #create column of ratio of pied versus collareds in an area
+  mutate(piedtocol_prop = pf_occupied_box/(cf_occupied_box+pf_occupied_box)) #create column of proportion of pied versus collareds in an area
 
 ind_meta <- ind_meta %>%
   mutate(local_env = case_when(
@@ -71,7 +71,7 @@ euc_all <- dist(all_pc, method = "euclidean", diag = TRUE) #euclidean distance
 hc_all <- hclust(euc_all, method = "ward.D2") #heirarchically cluster
 hc_all <- as.dendrogram(hc_all) #dendogram object
 
-#4. Create subgrounds and calculate ratio of allo PF to CF syllables in cluster
+#4. Create subgrounds and calculate proportion of allo PF to CF syllables in cluster
 ##Create clusters based on how many clusters we should have, and append them to original dataset
 sub_grp_all <- cutree(hc_all, k = 450) #number of clusters
 cluster_all <- mutate(syl_mds, cluster = sub_grp_all) #join it to the dataset
@@ -122,7 +122,7 @@ combined_data_all <- combined_data_all %>%
 combined_data_all$Presence_sympatric <- as.numeric(combined_data_all$Presence_sympatric) #convert to numeric
 str(combined_data_all)
 
-#5. Create categories based on the Ratio of PF/Cf syllables in clusters
+#5. Create categories based on the Proportion of PF/Cf syllables in clusters
 
 # create a new column for cluster type based on whether it is at 0 or it is at 1. 
 combined_data_all <- combined_data_all%>%
