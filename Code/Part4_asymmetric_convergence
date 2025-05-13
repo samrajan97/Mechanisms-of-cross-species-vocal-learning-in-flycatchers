@@ -194,19 +194,19 @@ data_nearest_neighbor %>% summarise(n_distinct(left_out_individual))
 #nearest neighbor cannot be a smoothed variable because it is categorical, the only one that can be is prediction_test
 
 m1_gam <- gam(n_syllables ~ prediction_test_numeric*nearest_neighbor_species + s(left_out_individual, bs="re"),
-              family = nb(link = "log"),  
+              family = nb(link = "log"),  #method = 'ML',
               data = data_nearest_neighbor) #linear model with interaction
 summary(m1_gam)
 
 m2_gam <- gam(n_syllables ~ s(prediction_test_numeric) + 
                      nearest_neighbor_species + s(left_out_individual, bs="re"),
-              family = nb(link = "log"),  
+              family = nb(link = "log"),  #method = 'ML',
               data = data_nearest_neighbor) #non-linear no interaction model
 summary(m2_gam)
 
 m3_gam <- gam(n_syllables ~ s(prediction_test_numeric, by = nearest_neighbor_species) + 
                      nearest_neighbor_species + s(left_out_individual, bs="re"),
-              family = nb(link = "log"),  
+              family = nb(link = "log"),  #method = 'ML',
               data = data_nearest_neighbor) #non-linear interaction model
 summary(m3_gam)
 
@@ -218,18 +218,19 @@ gam.check(m3_gam)
 
 m4_gam <- gam(n_syllables ~ s(prediction_test_numeric) + 
                      local_env + s(left_out_individual, bs="re"),
-              family = nb(link = "log"),  
+              family = nb(link = "log"),  #method = 'ML',
               data = total_summary) #non-linear no interaction model
 summary(m4_gam)
 
 m5_gam <- gam(n_syllables ~ s(prediction_test_numeric, by = local_env) + 
                      local_env + s(left_out_individual, bs="re"),
-              family = nb(link = "log"),  
+              family = nb(link = "log"),  #method = 'ML',
               data = total_summary) #non-linear interaction model
 summary(m5_gam)
 AIC(m4_gam, m5_gam) #no interaction has a lower AIC
 lrtest(m4_gam, m5_gam)
 
+#Use method = 'ML' for likelihood ratio tests, there is no need to use it for the summary of the model. 
 
 # 6. Plotting predictions
 
