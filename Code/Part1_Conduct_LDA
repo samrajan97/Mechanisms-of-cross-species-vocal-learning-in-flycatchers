@@ -8,7 +8,7 @@ library(writexl)
 rm(list = ls())
 
 #Import dataset
-syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_mds.xlsx")
+syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_forlda.xlsx")
 str(syl_mds)
 syl_mds[,c(1:5,16,20)] <- lapply(syl_mds[,c(1:5,16,20)], factor) #comvert appropriate columns to factors
 
