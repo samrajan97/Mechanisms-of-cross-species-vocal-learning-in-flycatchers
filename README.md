@@ -49,9 +49,7 @@ Dataset `Individual_metadata.xlsx` contains information on the social environmen
 R v.4.4.2 https://www.r-project.org/; see the file names Packages used for all versions of packages used in the current study. 
 
 ## File specific information
-1) song_mds_final.xlsx
-Number of variables: 5
-Number of cases/rows: 31
+1) Individual_metadata.xlsx: Number of variables: 5, Number of rows: 31
 
 1. Variable List:
 - "Species1" = Group each individual belongs to: Sympatric pied flycatcher or Collared for individuals breeding on Öland
@@ -65,8 +63,8 @@ These variables were then used to calculate:
 
 The variables local_env and nearest_neighbor_species are the two variables that are finally used to depict the social environment of individual flycatchers. 
   
-2) syl_mds_final.xlsx: Number of variables: 24, Number of cases/rows: 14566
-   song_mds_final.xlsx: Number of variables: 24, Number of cases/rows: 14566
+2) syl_mds_final.xlsx: Number of variables: 24, Number of rows: 14566
+   song_mds_final.xlsx: Number of variables: 24, Number of rows: 14566
 
 1. Variable List:
 - "Species1" = Group each individual belongs to: Sympatric pied flycatcher, Collared flyctacher or Allopatric pied flycatcher
