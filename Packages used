@@ -2,22 +2,7 @@
 R version 4.4.2 (2024-10-31)
 Platform: aarch64-apple-darwin20
 Running under: macOS Sonoma 14.6.1
-
-Matrix products: default
-BLAS:   /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib 
-LAPACK: /Library/Frameworks/R.framework/Versions/4.4-arm64/Resources/lib/libRlapack.dylib;  LAPACK version 3.12.0
-
-Random number generation:
- RNG:     Mersenne-Twister 
- Normal:  Inversion 
- Sample:  Rounding 
  
-locale:
-[1] en_US.UTF-8/en_US.UTF-8/en_US.UTF-8/C/en_US.UTF-8/en_US.UTF-8
-
-time zone: Europe/Stockholm
-tzcode source: internal
-
 attached base packages:
 [1] grid      stats     graphics  grDevices utils     datasets  methods   base     
 
