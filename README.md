@@ -78,6 +78,7 @@ song_mds_final.xlsx: Number of variables: 24, Number of rows: 14566
 - "post_Collared" = the posterior collared probability of each song and syllable predicted from the LDA model from `Part1_Conduct_LDA.R`
 - "LD" = LD scores of song and syllables predicted from the LDA model from `Part1_Conduct_LDA.R`
 - "pc_1_value" to "pc_10_value" = First ten principal component scores for each song from the dynamic time warping analysis
+- "pc_1_value_trans" to "pc_10_value_trans" = LD
 
-3) `syl_forlda.xlsx`: same as syl_mds_final.xlsx but without columns: class, post_Collared and LD. 
+3) `syl_forlda.xlsx`: same as syl_mds_final.xlsx but without columns: Year, class, post_Collared and LD and PC1-10 trans values.
 
