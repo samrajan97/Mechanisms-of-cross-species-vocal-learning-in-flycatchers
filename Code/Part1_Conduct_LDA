@@ -10,7 +10,7 @@ rm(list = ls())
 #Import dataset
 syl_mds <- read_excel("/Users/samyuktharajan/Desktop/Chapter4_oland/Github/Data/syl_forlda.xlsx")
 str(syl_mds)
-syl_mds[,c(1:5,16,20)] <- lapply(syl_mds[,c(1:5,16,20)], factor) #comvert appropriate columns to factors
+syl_mds[,c(1:5)] <- lapply(syl_mds[,c(1:5)], factor) #comvert appropriate columns to factors
 
 #how many individuals per species
 syl_mds %>%
@@ -18,9 +18,9 @@ syl_mds %>%
   summarise(n_distinct(Individual)) #total of 107 individuals
 
 #2. LDA: 
-syl_mds1 <- syl_mds[c(1,3:15)] #take only necessary columns
+syl_mds1 <- syl_mds[c(1,3:15)] #take only necessary columns, i.e. Species1, Population, Individual, Song and PC-1 to 10 values
 
-# Create training dataet
+# Create training dataset
 #only collared and allopatric pieds are used for training, remove sympatric pied individuals
 data_train_test <- subset(syl_mds1, Species1 != "Sympatric_pied")
 data_train_test <- droplevels(data_train_test)
@@ -119,7 +119,7 @@ test%>%
   summarise(count = n()) %>%
   mutate(percentage = count / sum(count) * 100)
 
-#Binomial model
+#Binomial model to see if sympatric PF syllables are significantly classified to one species over another
 #here 0 = Collared and 1 = allopatric Pied
 model <- glmmTMB(class ~  (1|Individual), family = binomial, test)
 summary(model) #no difference in classification.
