@@ -67,16 +67,16 @@ data_species_syl <- data_ind_syl%>%
     summarise(across(starts_with('pc'), mean))
 
 #PCA plot at the syllable level, aggreated by song and then individual
-syl_pc <-  ggplot(data_ind_syl, aes(pc_1_value, pc_2_value, color = Species, fill = Species)) + 
+syl_pc <-  ggplot(data_ind_syl, aes(-(pc_1_value), pc_2_value, color = Species, fill = Species)) + 
   stat_ellipse(geom = 'polygon', alpha = 0.4,show.legend = FALSE) +
   geom_point(aes(alpha = Species),size = 9, shape = 21) +
   theme_bw() +
-  scale_fill_manual(values = c("#328AB6", "#fad04b","#fadf4b", "#88d1a0"))+
-    scale_colour_manual(values = c("#215b78", "#f0b807","#ddbc06", "#348850"), guide = 'none') + 
-    scale_alpha_manual(values = c(0.7,0.7,0.7,0.9), guide = 'none')+
-  geom_point(data = data_species_syl, aes(pc_1_value, pc_2_value, fill = Species), shape = 23, size = 16, colour = 'black')+
+  scale_fill_manual(values = c("#88d1a0", "#328AB6", "#fadf4b", "#fad04b"))+
+  scale_colour_manual(values = c("#348850", "#215b78", "#ddbc06", "#f0b807"), guide = 'none') + 
+  scale_alpha_manual(values = c(0.7,0.7,0.7,0.9), guide = 'none')+
+  geom_point(data = data_species_syl, aes(-(pc_1_value), pc_2_value, fill = Species), shape = 23, size = 16, colour = 'black')+
   theme(panel.border = element_blank(), panel.grid.major = element_blank(),
-                     panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
+        panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")) +
   guides(fill = guide_legend(nrow = 2, byrow = TRUE))+
   theme(legend.title = element_blank(),
         axis.title = element_text(size = 25),
@@ -92,7 +92,7 @@ syl_pc
 syl_mds$Species <- factor(syl_mds$Species, levels= c('Collared', 'Allopatric_tovetorp', 'Allopatric_lund', 'Sympatric_pied'))
 
 #LDA plot
-syl_lda <- ggplot(syl_mds, aes(LD, colour = Species, fill = Species)) + 
+syl_lda <- ggplot(syl_mds, aes(-(LD), colour = Species, fill = Species)) + 
   geom_density(aes(alpha = factor(Species)), kernel = c("gaussian")) + theme(legend.position = "none") + 
   theme_bw() +
   scale_fill_manual(values = c("#328AB6", "#fad04b","#fadf4b", "#88d1a0"))+
@@ -177,7 +177,7 @@ summary(m_ldsylno)
 simulationOutput_ldsylno <- simulateResiduals(fittedModel = m_ldsylno, plot = F)
 plot(simulationOutput_ldsylno)
 
-LDscorescont <- ggplot(LDsyl_15, aes(x = Syllable_number, y = LD)) + 
+LDscorescont <- ggplot(LDsyl_15, aes(x = Syllable_number, y = -LD)) + 
   geom_point() + geom_smooth(method = 'lm')+ 
   labs(x = 'Syllable number', y = 'LD syllable scores \n of sympatric pied flycatchers') +
   theme(axis.title = element_text(size = 20, colour = 'black'), 
@@ -281,12 +281,12 @@ class_proportions_colallo <- class_proportions_colallo %>%
 final_class_syl <- rbind(class_proportion_sym, class_proportions_colallo)
 
 #plot at the song level
-final_class_song$Species1 <- factor(final_class_song$Species1, levels = c('Allopatric_pied','Sympatric_pied', 'Collared'))
+final_class_song$Species1 <- factor(final_class_song$Species1, levels = c('Collared','Sympatric_pied', 'Allopatric_pied'))
 final_class_song <- final_class_song %>%
   group_by(Individual) %>%
   mutate(prop_allopatric = sum(proportion[class == "Allopatric_pied"], na.rm = TRUE)) %>%
   ungroup() %>%
-  arrange(desc(prop_allopatric)) %>%
+  arrange(prop_allopatric) %>%
   mutate(Individual = factor(Individual, levels = unique(Individual), ordered = TRUE))
 
 song_class <- ggplot(final_class_song, aes(x = Individual, y = proportion, fill = class)) +
@@ -309,7 +309,7 @@ song_class <- ggplot(final_class_song, aes(x = Individual, y = proportion, fill 
 song_class
 
 #plot at the syllable level
-final_class_syl$Species1 <- factor(final_class_syl$Species1, levels = c('Allopatric_pied', 'Sympatric_pied', 'Collared'))
+final_class_syl$Species1 <- factor(final_class_syl$Species1, levels = c('Collared', 'Sympatric_pied', 'Allopatric_pied'))
 final_class_syl$Individual <- factor(final_class_syl$Individual, 
                                      levels = levels(final_class_song$Individual), 
                                      ordered = TRUE)
