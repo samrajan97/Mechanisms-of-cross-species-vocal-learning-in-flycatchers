@@ -31,6 +31,11 @@ syl_mds$Species1 <- factor(syl_mds$Species1, levels = c("Sympatric_pied","Collar
 syl_mds%>% group_by(Species)%>%
   summarise(n_distinct(Individual),n())
 
+#posterior collared summary stats
+syl_mds %>% summarise(mean(post_Collared), sd(post_Collared))
+test <- syl_mds %>% mutate(post_Collaredneg = 1-post_Collared) #for the purpose of visualisation, all values have been inverted
+test %>% summarise(mean(post_Collaredneg), sd(post_Collaredneg)) #find the new summary
+
 # Q1) LD model summary from previous part:
 # how were syllables classified, is there indiviudal variation?
 
@@ -41,10 +46,14 @@ syl_mds%>%
   mutate(percentage = count / sum(count) * 100)
 
 #Binomial model: are syllables more frequently clasified to one class or the other?
-m_class <- glmmTMB(class~ 1 + (1|Individual), family = binomial('logit'), subset(syl_mds, Species1 == 'Sympatric_pied'))
-m_class1 <- glm(class~ 1, family = binomial, subset(syl_mds, Species1 == 'Sympatric_pied'))
+#use the test dataset, because we don't want to disturb the main data
+test$class <- relevel(test$class, ref = "Collared") #change ref to fit the inverted values 
+levels(test$class)
+m_class <- glmmTMB(class~ 1 + (1|Individual), family = binomial('logit'), subset(test, Species1 == 'Sympatric_pied'))
+m_class1 <- glm(class~ 1, family = binomial, subset(test, Species1 == 'Sympatric_pied'))
 lrtest(m_class, m_class1) # test whether there is significantindividual variation
 summary(m_class) #more to one class or the other?
+
 
 # Plot 1B and 1C: PC and LD plot at the syllable level
 data_ind_syl <- syl_mds %>%
@@ -172,7 +181,8 @@ binom.test(1064, 1355 + 1064, p = 0.5) #second half
 LDsyl_15 <- syl_class %>% filter(Syllable_number < 15) %>% filter(Species1 == 'Sympatric_pied')
 
 #Model checking how ld scores change over the course of a song
-m_ldsylno <- glmmTMB(LD~ Syllable_number + (1|Individual) + (1|Individual:Song), data = subset(LDsyl_15, Species1 == 'Sympatric_pied'))
+m_ldsylno <- glmmTMB(-LD~ Syllable_number + (1|Individual) + (1|Individual:Song), data = subset(LDsyl_15, Species1 == 'Sympatric_pied'))
+#put a negative sign on the LD, because we are flipping the graph for visualisation
 summary(m_ldsylno)
 simulationOutput_ldsylno <- simulateResiduals(fittedModel = m_ldsylno, plot = F)
 plot(simulationOutput_ldsylno)
