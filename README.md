@@ -28,6 +28,9 @@ This repository contains the following:
 - `Part2_Characterising_acoustic_convergence.R`
 - `Part3_ancestry_vs_learning.R`
 - `Part4_asymmetric_convergence.R`
+3. The OSF directory also contains the Luscinia database folder which contains a compressed version of the raw acoustic recordings and annotations
+  used in this paper.
+
 
 Description of files and relationship between files:
 1. `Individual_metadata.csv` contains information on the social environment of sympatric PF individuals and is used in `Part4_asymmetric_convergence.R`. 
