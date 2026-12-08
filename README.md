@@ -29,7 +29,7 @@ This repository contains the following:
 - `Part3_ancestry_vs_learning.R`
 - `Part4_asymmetric_convergence.R`
 3. The OSF directory also contains the Luscinia database folder which contains a compressed version of the raw acoustic recordings and annotations
-  used in this paper.
+  used in this paper. To be able to open the audio and annotation files, you need to have the software Luscinia downloaded on your computer: https://github.com/rflachlan/Luscinia/releases. 
 
 
 Description of files and relationship between files:
